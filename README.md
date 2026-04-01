@@ -70,3 +70,9 @@ npm run dev
 - `POST /v1/chat` creates draft artifacts only.
 - `POST /v1/drafts/{id}/approve` requires `Idempotency-Key`.
 - Write job processing is explicit via `POST /v1/write-jobs/process`.
+
+## Vercel
+
+- Entry point for Vercel serverless runtime: `api/index.js`
+- Route rewrite is configured in `vercel.json` so endpoints stay the same (`/health`, `/v1/...`).
+- `PORT` is not required on Vercel.
