@@ -1,0 +1,746 @@
+openapi: 3.1.0
+info:
+  title: AI Knowledge Platform Frontend Contract
+  version: 1.0.0
+  description: |
+    Contract expected by the current frontend.
+    Controlled knowledge boundary rules:
+    - AI output is first stored as draft artifact with metadata.
+    - Only approved drafts can be written back to source system.
+    - No direct writes from generation endpoint.
+servers:
+  - url: https://api.example.com
+    description: Replace with NEXT_PUBLIC_API_BASE_URL
+
+tags:
+  - name: Health
+  - name: Chat
+  - name: Drafts
+  - name: WriteJobs
+  - name: Knowledge
+
+paths:
+  /health:
+    get:
+      tags: [Health]
+      summary: Service health check
+      operationId: getHealth
+      responses:
+        "200":
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                    const: true
+                  service:
+                    type: string
+                required: [ok, service]
+
+  /v1/chat:
+    post:
+      tags: [Chat]
+      summary: Generate answer and store as draft artifact
+      operationId: createChatDraft
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatRequest"
+      responses:
+        "200":
+          description: Draft created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+  /v1/drafts:
+    get:
+      tags: [Drafts]
+      summary: List drafts (optionally by session)
+      operationId: listDrafts
+      parameters:
+        - in: query
+          name: sessionId
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Draft list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  drafts:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/DraftListItem"
+                required: [drafts]
+
+  /v1/drafts/{id}:
+    get:
+      tags: [Drafts]
+      summary: Get draft details and state events
+      operationId: getDraftById
+      parameters:
+        - $ref: "#/components/parameters/DraftId"
+      responses:
+        "200":
+          description: Draft and event timeline
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DraftDetailResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/drafts/{id}/review:
+    patch:
+      tags: [Drafts]
+      summary: Review/edit draft (moves to in_review)
+      operationId: reviewDraft
+      parameters:
+        - $ref: "#/components/parameters/DraftId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReviewDraftRequest"
+      responses:
+        "200":
+          description: Draft reviewed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DraftStateMutationResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /v1/drafts/{id}/approve:
+    post:
+      tags: [Drafts]
+      summary: Approve draft and enqueue publish write job
+      operationId: approveDraft
+      parameters:
+        - $ref: "#/components/parameters/DraftId"
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema:
+            type: string
+          description: Required for safe retries
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ApproveDraftRequest"
+      responses:
+        "200":
+          description: Draft approved and write job created or reused
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApproveDraftResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /v1/drafts/{id}/reject:
+    post:
+      tags: [Drafts]
+      summary: Reject draft
+      operationId: rejectDraft
+      parameters:
+        - $ref: "#/components/parameters/DraftId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RejectDraftRequest"
+      responses:
+        "200":
+          description: Draft rejected
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DraftStateMutationResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /v1/write-jobs/process:
+    post:
+      tags: [WriteJobs]
+      summary: Process queued write jobs (approved -> source system publish)
+      operationId: processWriteJobs
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProcessWriteJobsRequest"
+      responses:
+        "200":
+          description: Jobs processed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProcessWriteJobsResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+  /v1/write-jobs/{id}:
+    get:
+      tags: [WriteJobs]
+      summary: Get write job status
+      operationId: getWriteJobById
+      parameters:
+        - $ref: "#/components/parameters/WriteJobId"
+      responses:
+        "200":
+          description: Write job
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WriteJobResponse"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /v1/knowledge:
+    get:
+      tags: [Knowledge]
+      summary: List knowledge base entries
+      operationId: listKnowledge
+      responses:
+        "200":
+          description: Knowledge list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/KnowledgeListResponse"
+    post:
+      tags: [Knowledge]
+      summary: Create knowledge entry
+      operationId: createKnowledge
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateKnowledgeRequest"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                required: [id]
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+  /v1/knowledge/{id}:
+    delete:
+      tags: [Knowledge]
+      summary: Delete knowledge entry
+      operationId: deleteKnowledge
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok:
+                    type: boolean
+                    const: true
+                required: [ok]
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+components:
+  parameters:
+    DraftId:
+      in: path
+      name: id
+      required: true
+      schema:
+        type: string
+        format: uuid
+    WriteJobId:
+      in: path
+      name: id
+      required: true
+      schema:
+        type: string
+        format: uuid
+
+  responses:
+    BadRequest:
+      description: Invalid payload or missing required headers
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Conflict:
+      description: Invalid state transition or idempotency conflict
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+
+  schemas:
+    DraftStatus:
+      type: string
+      enum: [draft, in_review, approved, rejected, published]
+
+    ErrorResponse:
+      type: object
+      properties:
+        error:
+          type: string
+        message:
+          type: string
+      additionalProperties: true
+
+    ChatRef:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        source:
+          type: string
+      required: [id, title, source]
+
+    ChatRequest:
+      type: object
+      properties:
+        question:
+          type: string
+          minLength: 1
+          maxLength: 4000
+        sessionId:
+          oneOf:
+            - type: string
+              format: uuid
+            - type: "null"
+        userId:
+          type: string
+          minLength: 1
+          maxLength: 120
+      required: [question, userId]
+      additionalProperties: false
+
+    DraftArtifact:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/DraftStatus"
+        createdAt:
+          type: string
+          format: date-time
+        userMessage:
+          type: string
+        answer:
+          type: string
+        references:
+          type: array
+          items:
+            $ref: "#/components/schemas/ChatRef"
+      required: [id, status, createdAt, userMessage, answer, references]
+
+    ChatResponse:
+      type: object
+      properties:
+        sessionId:
+          type: string
+          format: uuid
+        draft:
+          $ref: "#/components/schemas/DraftArtifact"
+      required: [sessionId, draft]
+
+    DraftListItem:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        session_id:
+          type: string
+          format: uuid
+        user_message:
+          type: string
+        answer:
+          type: string
+        status:
+          $ref: "#/components/schemas/DraftStatus"
+        created_by:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        approved_by:
+          type: [string, "null"]
+        approved_at:
+          type: [string, "null"]
+          format: date-time
+        published_at:
+          type: [string, "null"]
+          format: date-time
+      required:
+        [id, session_id, user_message, answer, status, created_by, created_at]
+
+    DraftStateEvent:
+      type: object
+      properties:
+        id:
+          type: integer
+        from_status:
+          anyOf:
+            - $ref: "#/components/schemas/DraftStatus"
+            - type: "null"
+        to_status:
+          $ref: "#/components/schemas/DraftStatus"
+        actor:
+          type: string
+        reason:
+          type: [string, "null"]
+        created_at:
+          type: string
+          format: date-time
+      required: [id, from_status, to_status, actor, created_at]
+
+    DraftDetail:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        session_id:
+          type: string
+          format: uuid
+        user_message:
+          type: string
+        answer:
+          type: string
+        context_snapshot:
+          type: object
+          additionalProperties: true
+        source_references:
+          type: array
+          items:
+            $ref: "#/components/schemas/ChatRef"
+        status:
+          $ref: "#/components/schemas/DraftStatus"
+        created_by:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        reviewed_by:
+          type: [string, "null"]
+        reviewed_at:
+          type: [string, "null"]
+          format: date-time
+        approved_by:
+          type: [string, "null"]
+        approved_at:
+          type: [string, "null"]
+          format: date-time
+        published_at:
+          type: [string, "null"]
+          format: date-time
+        model_name:
+          type: string
+        prompt_version:
+          type: string
+        metadata:
+          type: object
+          additionalProperties: true
+      required:
+        - id
+        - session_id
+        - user_message
+        - answer
+        - context_snapshot
+        - source_references
+        - status
+        - created_by
+        - created_at
+        - model_name
+        - prompt_version
+        - metadata
+
+    DraftDetailResponse:
+      type: object
+      properties:
+        draft:
+          $ref: "#/components/schemas/DraftDetail"
+        events:
+          type: array
+          items:
+            $ref: "#/components/schemas/DraftStateEvent"
+      required: [draft, events]
+
+    ReviewDraftRequest:
+      type: object
+      properties:
+        editorId:
+          type: string
+          minLength: 1
+          maxLength: 120
+        editedAnswer:
+          type: string
+          minLength: 1
+        reason:
+          type: string
+          maxLength: 500
+      required: [editorId, editedAnswer]
+      additionalProperties: false
+
+    ApproveDraftRequest:
+      type: object
+      properties:
+        approverId:
+          type: string
+          minLength: 1
+          maxLength: 120
+        reason:
+          type: string
+          maxLength: 500
+      required: [approverId]
+      additionalProperties: false
+
+    RejectDraftRequest:
+      type: object
+      properties:
+        reviewerId:
+          type: string
+          minLength: 1
+          maxLength: 120
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+      required: [reviewerId, reason]
+      additionalProperties: false
+
+    DraftStateMutationResponse:
+      type: object
+      properties:
+        ok:
+          type: boolean
+          const: true
+        draftId:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/DraftStatus"
+      required: [ok, draftId, status]
+
+    WriteJob:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [pending, processing, succeeded, failed]
+        created_at:
+          type: string
+          format: date-time
+      required: [id, status, created_at]
+
+    ApproveDraftResponse:
+      type: object
+      properties:
+        ok:
+          type: boolean
+          const: true
+        draftId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          const: approved
+        writeJob:
+          $ref: "#/components/schemas/WriteJob"
+        note:
+          type: string
+      required: [ok, draftId, status, writeJob, note]
+
+    ProcessWriteJobsRequest:
+      type: object
+      properties:
+        maxJobs:
+          type: integer
+          minimum: 1
+          maximum: 20
+          default: 1
+      additionalProperties: false
+
+    ProcessedJob:
+      type: object
+      properties:
+        jobId:
+          type: string
+          format: uuid
+        draftId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [succeeded, failed]
+      required: [jobId, draftId, status]
+
+    ProcessWriteJobsResponse:
+      type: object
+      properties:
+        processed:
+          type: array
+          items:
+            $ref: "#/components/schemas/ProcessedJob"
+      required: [processed]
+
+    WriteJobDetail:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        draft_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [pending, processing, succeeded, failed]
+        retry_count:
+          type: integer
+        error_message:
+          type: [string, "null"]
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        processed_at:
+          type: [string, "null"]
+          format: date-time
+      required:
+        [id, draft_id, status, retry_count, created_at, updated_at]
+
+    WriteJobResponse:
+      type: object
+      properties:
+        job:
+          $ref: "#/components/schemas/WriteJobDetail"
+      required: [job]
+
+    KnowledgeItem:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        content:
+          type: string
+        tags:
+          type: array
+          items:
+            type: string
+        source:
+          type: string
+        updatedAt:
+          type: string
+          format: date-time
+      required: [id, title, content, tags, source, updatedAt]
+
+    KnowledgeListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/KnowledgeItem"
+      required: [items]
+
+    CreateKnowledgeRequest:
+      type: object
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 300
+        content:
+          type: string
+          minLength: 1
+        tags:
+          type: array
+          items:
+            type: string
+            minLength: 1
+            maxLength: 80
+          default: []
+        source:
+          type: string
+          minLength: 1
+          maxLength: 120
+          default: admin
+        createdBy:
+          type: string
+          minLength: 1
+          maxLength: 120
+          default: admin-ui
+      required: [title, content]
+      additionalProperties: false
