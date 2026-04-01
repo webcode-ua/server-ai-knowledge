@@ -10,4 +10,5 @@ registerModuleRoutes(app);
 app.use(notFoundHandler);
 app.use(errorHandler);
 
-module.exports = { app };
+module.exports = app;
+module.exports.app = app;
